@@ -721,7 +721,7 @@ const nativeNow = playing => {
   try { Capacitor.Plugins.MusicScanner.nowPlaying({ title: current ? current.name : '', artist: current ? current.artist : '', playing }); } catch (_) {}
 };
 audio.addEventListener('play', () => nativeNow(true));
-audio.addEventListener('pause', () => setTimeout(() => { if (audio.paused) nativeNow(false); }, 1500));
+audio.addEventListener('pause', () => setTimeout(() => { if (audio.paused) nativeNow(false); }, 500));
 
 /* ===== Hata düzeltmeleri ===== */
 function markPlaying() {
@@ -751,6 +751,19 @@ document.addEventListener('visibilitychange', () => {
 });
 /* Kulaklık çıkınca müziği durdur */
 if (NATIVE) { try { Capacitor.Plugins.MusicScanner.addListener('noisy', () => audio.pause()); } catch (_) {} }
+/* Bildirim ve Bluetooth kulaklık tuşları */
+if (NATIVE) {
+  try {
+    Capacitor.Plugins.MusicScanner.addListener('media', e => {
+      const c = e && e.cmd;
+      if (c === 'play') { if (audio.paused) toggle(); }
+      else if (c === 'pause') audio.pause();
+      else if (c === 'toggle') toggle();
+      else if (c === 'next') step(1);
+      else if (c === 'prev') prev();
+    });
+  } catch (_) {}
+}
 
 /* ===== Ses efektleri ===== */
 const FX = {
