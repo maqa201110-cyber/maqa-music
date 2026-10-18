@@ -31,11 +31,18 @@ jobs:
 
       - name: Eklenti, servis ve izinler
         run: |
-          cp MusicScannerPlugin.java MainActivity.java android/app/src/main/java/com/maqa/pro/
+          cp MusicScannerPlugin.java MainActivity.java MusicService.kt android/app/src/main/java/com/maqa/pro/
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <application|' $M
-          sed -i 's|</application>|<service android:name=".MusicScannerPlugin$MusicService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>|' $M
+          sed -i 's|</application>|<service android:name=".MusicService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>|' $M
           npx cap sync android
+
+      - name: Kotlin desteğini ekle
+        run: |
+          sed -i "s|classpath 'com.android.tools.build:gradle:|classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.25'\n        classpath 'com.android.tools.build:gradle:|" android/build.gradle
+          sed -i "s|apply plugin: 'com.android.application'|apply plugin: 'com.android.application'\napply plugin: 'kotlin-android'|" android/app/build.gradle
+          sed -i "0,/^android {/s//android {\n    compileOptions { sourceCompatibility JavaVersion.VERSION_21; targetCompatibility JavaVersion.VERSION_21 }\n    kotlinOptions { jvmTarget = '21' }/" android/app/build.gradle
+          grep -q kotlin-gradle-plugin android/build.gradle && grep -q kotlin-android android/app/build.gradle || { echo "Kotlin ayari yapilamadi"; cat android/build.gradle; head -40 android/app/build.gradle; exit 1; }
 
       - name: APK derle
         run: cd android && ./gradlew assembleDebug
