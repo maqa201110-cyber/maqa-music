@@ -158,6 +158,27 @@ body.playing .np-ctrl #pp2::before{clip-path:none;background:linear-gradient(90d
 #fxList button{padding:14px;border-radius:14px;border:1px solid #4a4766;background:transparent;color:#fff;font-size:14px;text-align:left}
 #fxList button small{color:var(--mute);font-size:11px}
 #fxList button.on{border-color:var(--gold);background:#facc1518;color:var(--gold)}
+
+:root{--i-shuf:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z'/%3E%3C/svg%3E");--i-rep:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z'/%3E%3C/svg%3E");--i-eq:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z'/%3E%3C/svg%3E")}
+.song{content-visibility:auto;contain-intrinsic-size:0 72px}
+.bars i{height:20px;transform:scaleY(.3);transform-origin:bottom;animation:bar2 .7s ease-in-out infinite alternate;animation-play-state:paused}
+@keyframes bar2{to{transform:scaleY(1)}}
+.art{width:min(78vw,38vh)}
+.stage{flex:1 0 auto;min-height:calc(min(78vw,38vh) + 12px);will-change:transform}
+#viz{height:48px;margin:6px 0}
+#npTitle{font-size:24px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#npFav{font-size:0;color:transparent}
+.np-ctrl #pp2{font-size:0;color:transparent}
+.np-bottom .ic{font-size:0;width:48px;height:48px;padding:0;background:var(--ac);-webkit-mask:var(--i) center/26px no-repeat;mask:var(--i) center/26px no-repeat}
+#shufBtn{--i:var(--i-shuf)}#repBtn{--i:var(--i-rep)}#eqOpen{--i:var(--i-eq)}
+.player .ctrl,#pp{font-size:0;color:transparent;position:relative}
+.player .ctrl{width:40px;height:36px}
+.player .ctrl::before,#pp::before{content:'';position:absolute;left:50%;top:50%}
+.player .ctrl::before{width:26px;height:20px;margin:-10px 0 0 -13px;background:#fff}
+#prev::before{clip-path:polygon(0 50%,50% 0,50% 50%,100% 0,100% 100%,50% 50%,50% 100%)}
+#next::before{clip-path:polygon(100% 50%,50% 0,50% 50%,0 0,0 100%,50% 50%,50% 100%)}
+#pp::before{width:16px;height:18px;margin:-9px 0 0 -6px;background:#000;clip-path:polygon(0 0,100% 50%,0 100%)}
+body.playing #pp::before{width:14px;margin:-9px 0 0 -7px;clip-path:none;background:linear-gradient(90deg,#000 0 34%,transparent 34% 66%,#000 66% 100%)}
 </style>
 </head>
 <body>
@@ -252,6 +273,7 @@ body.playing .np-ctrl #pp2::before{clip-path:none;background:linear-gradient(90d
 <script>
 const $ = id => document.getElementById(id);
 const audio = $('audio'), list = $('list');
+const collator = new Intl.Collator('tr');
 let db = null, songs = [], queue = [], current = null, tab = 'all', objUrl = null, scanError = false, playQ = [], qPos = -1;
 
 /* ---------- Android uygulaması: müzikleri otomatik tara ---------- */
@@ -265,11 +287,11 @@ async function scanNative() {
     const res = await Capacitor.Plugins.MusicScanner.scan();
     const favs = getFavs();
     songs = res.songs.map(m => ({
-      id: 'n' + m.id, name: m.title,
+      id: 'n' + m.id, name: m.title || 'Adsız',
       artist: (!m.artist || m.artist === '<unknown>') ? 'Bilinmeyen sanatçı' : m.artist,
       uri: m.uri, native: true, added: m.added || 0, art: m.albumId ? 'content://media/external/audio/albumart/' + m.albumId : null, fav: favs.has('n' + m.id) ? 1 : 0
-    })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  } catch (e) { songs = []; scanError = true; }
+    })).sort((a, b) => collator.compare(a.name, b.name));
+  } catch (e) { scanError = !songs.length; }
   render();
 }
 
@@ -383,7 +405,10 @@ async function toggleFav(s) {
   s.fav = s.fav ? 0 : 1;
   if (s.native) { const f = getFavs(); s.fav ? f.add(s.id) : f.delete(s.id); saveFavs(f); }
   else try { await tx('readwrite', st => st.put(s)); } catch (_) {}
-  render();
+  if (tab === 'fav') return render();
+  const b = document.querySelector('.song[data-id="' + s.id + '"] .icon-btn');
+  if (b) { b.textContent = s.fav ? '★' : '☆'; b.classList.toggle('on', !!s.fav); }
+  syncNp();
 }
 async function removeSong(s) {
   try { await tx('readwrite', st => st.delete(s.id)); } catch (_) {}
@@ -402,9 +427,9 @@ function play(s) {
   document.body.classList.add('has-song');
   if (objUrl) URL.revokeObjectURL(objUrl);
   objUrl = null;
+  initAudio();
   audio.src = s.native ? Capacitor.convertFileSrc(s.uri) : (objUrl = URL.createObjectURL(s.blob));
   audio.play().catch(() => {});
-  initAudio();
   document.documentElement.style.setProperty('--h', hue(s));
   const ps = D.plays[s.id] || { n: 0 }; D.plays[s.id] = { n: ps.n + 1, t: Date.now() }; saveD();
   applyFx();
@@ -474,10 +499,10 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
   b.classList.add('active'); tab = b.dataset.tab; sel = null; render();
 });
-$('search').addEventListener('input', render);
+let st; $('search').addEventListener('input', () => { clearTimeout(st); st = setTimeout(render, 150); });
 
 /* ===== Tam ekran oynatıcı, ekolayzer, karıştır/tekrar, uyku zamanlayıcı ===== */
-let shuffle = false, repeat = 0, sleepT = null, sleepI = 0, ctx = null, filters = [], bassF = null, bassP = null, wet = null, pre = null, analyser = null, fdata = null;
+let shuffle = false, repeat = 0, sleepT = null, sleepI = 0, ctx = null, filters = [], bassF = null, bassP = null, wet = null, conv = null, wetOn = false, pre = null, analyser = null, fdata = null;
 const np = $('np'), eqSheet = $('eq');
 const hue = s => { let h = 0; for (const c of s.name + s.artist) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const setOn = (el, v) => el.classList.toggle('on', !!v);
@@ -491,6 +516,8 @@ function syncNp() {
 /* Alt paneller + Android geri tuşu */
 function openSheet(el) { el.classList.add('open'); history.pushState({ s: 1 }, ''); }
 window.addEventListener('popstate', () => {
+  const ov = $('fx').classList.contains('open') ? $('fx') : $('menu').classList.contains('open') ? $('menu') : null;
+  if (ov) { ov.classList.remove('open'); if (np.classList.contains('open') || eqSheet.classList.contains('open')) history.pushState({ s: 1 }, ''); return; }
   const o = eqSheet.classList.contains('open') ? eqSheet : np.classList.contains('open') ? np : null;
   if (o) o.classList.remove('open');
 });
@@ -504,8 +531,8 @@ $('next2').onclick = () => step(1);
 $('prev2').onclick = prev;
 $('npFav').onclick = () => { if (current) toggleFav(current); };
 $('bar2').addEventListener('input', () => { if (audio.duration) audio.currentTime = ($('bar2').value / 100) * audio.duration; });
-$('shufBtn').onclick = () => { shuffle = !shuffle; setOn($('shufBtn'), shuffle); };
-$('repBtn').onclick = () => { repeat = (repeat + 1) % 3; $('repBtn').textContent = repeat === 2 ? '🔂' : '🔁'; setOn($('repBtn'), repeat > 0); };
+$('shufBtn').onclick = () => { shuffle = !shuffle; setOn($('shufBtn'), shuffle); toast(shuffle ? 'Karışık çalma açık' : 'Karışık çalma kapalı'); };
+$('repBtn').onclick = () => { repeat = (repeat + 1) % 3; toast(['Tekrar kapalı', 'Tüm liste tekrar', 'Tek şarkı tekrar'][repeat]); setOn($('repBtn'), repeat > 0); };
 $('sleepBtn').onclick = () => {
   const opts = [0, 15, 30, 60]; sleepI = (sleepI + 1) % opts.length; clearTimeout(sleepT);
   const m = opts[sleepI];
@@ -532,7 +559,7 @@ function initAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   try {
-    ctx = new AC();
+    ctx = new AC({ latencyHint: 'playback' });
     let node = ctx.createMediaElementSource(audio);
     filters = FREQ.map((f, i) => {
       const b = ctx.createBiquadFilter();
@@ -547,8 +574,8 @@ function initAudio() {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -10; comp.knee.value = 8; comp.ratio.value = 10; comp.attack.value = 0.003; comp.release.value = 0.2;
     pre.connect(comp);
-    const conv = ctx.createConvolver(); conv.buffer = makeIR(); wet = ctx.createGain(); wet.gain.value = 0;
-    pre.connect(conv); conv.connect(wet); wet.connect(comp);
+    conv = ctx.createConvolver(); conv.buffer = makeIR(); wet = ctx.createGain(); wet.gain.value = 0;
+    conv.connect(wet); wet.connect(comp);
     comp.connect(analyser); analyser.connect(ctx.destination);
     applyEq(); applyFx();
   } catch (e) { ctx = null; }
@@ -587,16 +614,18 @@ paintEq();
 
 /* ---------- Bas ile atan animasyon + görselleştirici ---------- */
 const vc = $('viz').getContext('2d');
-(function loop() {
-  if (analyser && np.classList.contains('open') && !audio.paused) {
-    analyser.getByteFrequencyData(fdata);
-    np.style.setProperty('--b', ((fdata[0] + fdata[1] + fdata[2] + fdata[3]) / 1020).toFixed(2));
-    const W = 320, H = 56, n = 32, w = W / n;
+let lastF = 0, lastB = -1;
+(function loop(t) {
+  if (analyser && np.classList.contains('open') && !audio.paused && t - lastF > 33) {
+    lastF = t; analyser.getByteFrequencyData(fdata);
+    const b = Math.round((fdata[0] + fdata[1] + fdata[2] + fdata[3]) / 1020 * 20) / 20;
+    if (b !== lastB) { lastB = b; np.style.setProperty('--b', b); }
+    const W = 320, H = 48, n = 32, w = W / n;
     vc.clearRect(0, 0, W, H); vc.fillStyle = D.accent;
     for (let i = 0; i < n; i++) { const h = Math.max(3, fdata[i] / 255 * H); vc.fillRect(i * w + 2, H - h, w - 4, h); }
   }
   requestAnimationFrame(loop);
-})();
+})(0);
 
 /* ===== Listeler, sıra, sıralama, istatistik, hız, tema, albüm kapağı, arka plan ===== */
 let D = { pl: {}, plays: {}, sort: 'name', speed: 1, accent: '#facc15', bass: 40, fx: 'Normal' };
@@ -607,8 +636,8 @@ let sel = null, upNext = [];
 const byId = id => songs.find(s => String(s.id) === String(id));
 
 const SORTS = {
-  name: (a, b) => a.name.localeCompare(b.name, 'tr'),
-  artist: (a, b) => a.artist.localeCompare(b.artist, 'tr') || a.name.localeCompare(b.name, 'tr'),
+  name: (a, b) => collator.compare(a.name, b.name),
+  artist: (a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.name, b.name),
   new: (a, b) => (b.added || +b.id || 0) - (a.added || +a.id || 0)
 };
 const sortList = l => ['all', 'fav', 'artist'].includes(tab) ? [...l].sort(SORTS[D.sort] || SORTS.name) : l;
@@ -632,7 +661,7 @@ function buildChips() {
   c.style.display = 'flex';
   const mk = (t, fn, on) => { const b = document.createElement('button'); b.className = 'chip' + (on ? ' on' : ''); b.textContent = t; b.onclick = fn; c.appendChild(b); };
   if (tab === 'pl') mk('+ Yeni liste', () => openMenu({ newList: true }));
-  const names = tab === 'pl' ? Object.keys(D.pl) : [...new Set(songs.map(s => s.artist))].sort((a, b) => a.localeCompare(b, 'tr'));
+  const names = tab === 'pl' ? Object.keys(D.pl) : [...new Set(songs.map(s => s.artist))].sort((a, b) => collator.compare(a, b));
   names.forEach(n => mk(n, () => { sel = sel === n ? null : n; render(); }, sel === n));
   if (tab === 'pl' && sel) mk('🗑 Listeyi sil', () => { delete D.pl[sel]; sel = null; saveD(); render(); });
 }
@@ -667,13 +696,14 @@ function openMenu(o) {
 
 /* Albüm kapakları (sadece Android uygulamasında) */
 function loadArt(th) {
-  const im = new Image();
-  im.onload = () => { th.textContent = ''; th.appendChild(im); };
-  im.src = Capacitor.convertFileSrc(th.dataset.art);
+  const a = th.dataset.art, im = new Image();
+  im.decoding = 'async';
+  im.onload = () => { if (th.dataset.art === a) { th.textContent = ''; th.appendChild(im); } };
+  im.src = Capacitor.convertFileSrc(a);
 }
 const io = NATIVE && 'IntersectionObserver' in window
   ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); loadArt(e.target); } })) : null;
-function setThumb(el, s) { el.textContent = '🎵'; if (NATIVE && s.art) { el.dataset.art = s.art; loadArt(el); } }
+function setThumb(el, s) { el.textContent = '🎵'; delete el.dataset.art; if (NATIVE && s.art) { el.dataset.art = s.art; loadArt(el); } }
 
 /* Çalma hızı ve tema rengi */
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75, 0.5];
@@ -740,7 +770,11 @@ function applyFx() {
   const f = FX[D.fx] || FX.Normal;
   audio.defaultPlaybackRate = audio.playbackRate = f.r || D.speed;
   audio.preservesPitch = audio.webkitPreservesPitch = f.p;
-  if (wet) wet.gain.value = f.w;
+  if (wet) {
+    wet.gain.value = f.w;
+    if (f.w > 0 && !wetOn) { pre.connect(conv); wetOn = true; }
+    else if (!f.w && wetOn) { pre.disconnect(conv); wetOn = false; }
+  }
 }
 function paintFx() {
   const f = FX[D.fx] || FX.Normal;
