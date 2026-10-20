@@ -256,6 +256,7 @@ body.playing #pp::before{width:14px;margin:-9px 0 0 -7px;clip-path:none;backgrou
   <div class="fx-row"><button class="pill" id="sleepBtn">⏲ Uyku: kapalı</button><button class="pill" id="speedBtn">⚡ 1x</button></div>
   <div class="fx-title">Ses efektleri (sadece sesi değiştirir, dosyaya dokunmaz)</div>
   <div id="fxList"></div>
+  <button class="pill" id="logBtn" style="width:100%;margin-top:14px">🐞 Hata kaydını göster</button>
 </div></div>
 
 <div id="eq" class="sheet">
@@ -274,7 +275,7 @@ body.playing #pp::before{width:14px;margin:-9px 0 0 -7px;clip-path:none;backgrou
 const $ = id => document.getElementById(id);
 const audio = $('audio'), list = $('list');
 const collator = new Intl.Collator('tr');
-let db = null, songs = [], queue = [], current = null, tab = 'all', objUrl = null, scanError = false, playQ = [], qPos = -1;
+let db = null, songs = [], queue = [], current = null, tab = 'all', objUrl = null, scanError = false, playQ = [], qPos = -1, playTk = 0, upFlag = false;
 
 /* ---------- Android uygulaması: müzikleri otomatik tara ---------- */
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
@@ -403,6 +404,7 @@ function render() {
 
 async function toggleFav(s) {
   s.fav = s.fav ? 0 : 1;
+  if (current && current.id === s.id) { current.fav = s.fav; setTimeout(() => nativeNow(!audio.paused), 0); }
   if (s.native) { const f = getFavs(); s.fav ? f.add(s.id) : f.delete(s.id); saveFavs(f); }
   else try { await tx('readwrite', st => st.put(s)); } catch (_) {}
   if (tab === 'fav') return render();
@@ -414,7 +416,7 @@ async function removeSong(s) {
   try { await tx('readwrite', st => st.delete(s.id)); } catch (_) {}
   songs = songs.filter(x => x.id !== s.id);
   if (current && current.id === s.id) {
-    audio.pause(); audio.removeAttribute('src'); current = null; document.body.classList.remove('has-song');
+    upFlag = true; audio.pause(); audio.removeAttribute('src'); current = null; document.body.classList.remove('has-song');
     $('pTitle').textContent = 'Şarkı seçilmedi'; $('pArtist').textContent = 'MAQA Player';
     $('bar').value = 0; $('cur').textContent = '0:00'; $('dur').textContent = '0:00';
   }
@@ -425,11 +427,15 @@ async function removeSong(s) {
 function play(s) {
   current = s;
   document.body.classList.add('has-song');
-  if (objUrl) URL.revokeObjectURL(objUrl);
-  objUrl = null;
   initAudio();
-  audio.src = s.native ? Capacitor.convertFileSrc(s.uri) : (objUrl = URL.createObjectURL(s.blob));
-  audio.play().catch(() => {});
+  const tk = ++playTk, old = objUrl; objUrl = null;
+  const go = src => { if (tk !== playTk) return; upFlag = true; audio.src = src; applyFx(); audio.play().catch(() => {}); if (old) URL.revokeObjectURL(old); };
+  if (s.native) {
+    const u = Capacitor.convertFileSrc(s.uri);
+    fetch(u).then(r => { if ((+r.headers.get('content-length') || 0) > 60e6) throw 0; return r.blob(); })
+      .then(b => { if (tk === playTk) { objUrl = URL.createObjectURL(b); go(objUrl); } })
+      .catch(() => go(u));
+  } else { objUrl = URL.createObjectURL(s.blob); go(objUrl); }
   document.documentElement.style.setProperty('--h', hue(s));
   const ps = D.plays[s.id] || { n: 0 }; D.plays[s.id] = { n: ps.n + 1, t: Date.now() }; saveD();
   applyFx();
@@ -455,7 +461,7 @@ function prev() { if (audio.currentTime > 3) audio.currentTime = 0; else step(-1
 function toggle() {
   if (!audio.src) return;
   if (ctx && ctx.state === 'suspended') ctx.resume();
-  audio.paused ? audio.play().catch(() => {}) : audio.pause();
+  if (audio.paused) audio.play().catch(() => {}); else { upFlag = true; audio.pause(); }
 }
 const fmt = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 
@@ -538,7 +544,7 @@ $('sleepBtn').onclick = () => {
   const m = opts[sleepI];
   $('sleepBtn').textContent = m ? '⏲ ' + m + ' dk sonra kapat' : '⏲ Uyku: kapalı';
   setOn($('sleepBtn'), m);
-  if (m) sleepT = setTimeout(() => { audio.pause(); sleepI = 0; $('sleepBtn').textContent = '⏲ Uyku: kapalı'; setOn($('sleepBtn'), false); }, m * 60000);
+  if (m) sleepT = setTimeout(() => { upFlag = true; audio.pause(); sleepI = 0; $('sleepBtn').textContent = '⏲ Uyku: kapalı'; setOn($('sleepBtn'), false); }, m * 60000);
 };
 
 /* ---------- Ekolayzer (10 bant) ---------- */
@@ -559,7 +565,7 @@ function initAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   try {
-    ctx = new AC({ latencyHint: 'playback' });
+    ctx = new AC({ latencyHint: 'playback' }); ctx.onstatechange = () => lg('ctx ' + ctx.state);
     let node = ctx.createMediaElementSource(audio);
     filters = FREQ.map((f, i) => {
       const b = ctx.createBiquadFilter();
@@ -682,6 +688,11 @@ function openMenu(o) {
       D.pl[n] = D.pl[n] || []; if (s && !D.pl[n].includes(s.id)) D.pl[n].push(s.id);
       saveD(); if (!s) sel = n; render(); toast('Liste hazır');
     });
+  } else if (o.log) {
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'white-space:pre-wrap;font-size:11px;color:#ccc;max-height:55vh;overflow:auto';
+    pre.textContent = LOG.join('\n') || 'Kayıt yok';
+    box.appendChild(pre);
   } else if (o.pick) {
     Object.keys(D.pl).forEach(n => add('📁 ' + n, () => { if (!D.pl[n].includes(s.id)) D.pl[n].push(s.id); saveD(); toast(n + ' listesine eklendi'); }));
     add('+ Yeni liste', () => openMenu({ newList: true, song: s }));
@@ -718,8 +729,17 @@ setAccent(D.accent);
 /* Arka planda çalma: ön plan servisi bildirimi */
 const nativeNow = playing => {
   if (!NATIVE) return;
-  try { Capacitor.Plugins.MusicScanner.nowPlaying({ title: current ? current.name : '', artist: current ? current.artist : '', playing }); } catch (_) {}
+  try {
+    Capacitor.Plugins.MusicScanner.nowPlaying({
+      title: current ? current.name : '', artist: current ? current.artist : '', playing,
+      dur: Math.round((audio.duration || 0) * 1000), pos: Math.round((audio.currentTime || 0) * 1000),
+      speed: audio.playbackRate || 1, fav: !!(current && current.fav), art: (current && current.art) || '', uri: (current && current.native && current.uri) || ''
+    });
+  } catch (_) {}
 };
+audio.addEventListener('loadedmetadata', () => nativeNow(!audio.paused));
+audio.addEventListener('seeked', () => nativeNow(!audio.paused));
+audio.addEventListener('ratechange', () => { if (current) nativeNow(!audio.paused); });
 audio.addEventListener('play', () => nativeNow(true));
 audio.addEventListener('pause', () => setTimeout(() => { if (audio.paused) nativeNow(false); }, 500));
 
@@ -750,17 +770,19 @@ document.addEventListener('visibilitychange', () => {
   if (NATIVE && !document.hidden && !scanError && Date.now() - lastScan > 20000) { lastScan = Date.now(); scanNative(); }
 });
 /* Kulaklık çıkınca müziği durdur */
-if (NATIVE) { try { Capacitor.Plugins.MusicScanner.addListener('noisy', () => audio.pause()); } catch (_) {} }
+if (NATIVE) { try { Capacitor.Plugins.MusicScanner.addListener('noisy', () => { upFlag = true; lg('kulaklik cikti'); audio.pause(); }); } catch (_) {} }
 /* Bildirim ve Bluetooth kulaklık tuşları */
 if (NATIVE) {
   try {
     Capacitor.Plugins.MusicScanner.addListener('media', e => {
-      const c = e && e.cmd;
+      const c = e && e.cmd; lg('komut ' + c);
       if (c === 'play') { if (audio.paused) toggle(); }
-      else if (c === 'pause') audio.pause();
+      else if (c === 'pause') { upFlag = true; audio.pause(); }
       else if (c === 'toggle') toggle();
       else if (c === 'next') step(1);
       else if (c === 'prev') prev();
+      else if (c === 'fav') { if (current) toggleFav(current); }
+      else if (c && c.startsWith('seek:')) audio.currentTime = (+c.slice(5)) / 1000;
     });
   } catch (_) {}
 }
@@ -803,6 +825,25 @@ Object.keys(FX).forEach(n => {
 $('npMore').onclick = $('fxPill').onclick = () => $('fx').classList.add('open');
 $('fx').onclick = e => { if (e.target.id === 'fx') $('fx').classList.remove('open'); };
 applyFx(); paintFx();
+
+/* ===== Teşhis kaydı + beklenmeyen duraklamada otomatik devam ===== */
+const LOG = [];
+const lg = m => { LOG.push(new Date().toTimeString().slice(0, 8) + ' ' + m); if (LOG.length > 80) LOG.shift(); };
+['pause', 'waiting', 'stalled', 'ended', 'emptied'].forEach(ev => audio.addEventListener(ev, () =>
+  lg(ev + (ev === 'pause' ? (upFlag ? ' (kullanici)' : ' (BEKLENMEYEN)') : '') + ' t=' + Math.round(audio.currentTime))));
+audio.addEventListener('error', () => lg('HATA kod=' + (audio.error && audio.error.code)));
+audio.addEventListener('play', () => { upFlag = false; lg('play'); });
+let resumeAt = [];
+audio.addEventListener('pause', () => {
+  if (upFlag || audio.ended || !current) return;
+  const now = Date.now(); resumeAt = resumeAt.filter(t => now - t < 60000);
+  if (resumeAt.length >= 4) { lg('otomatik devam: limit doldu'); return; }
+  resumeAt.push(now);
+  setTimeout(() => {
+    if (audio.paused && !upFlag) { lg('otomatik devam'); if (ctx && ctx.state === 'suspended') ctx.resume(); audio.play().catch(e => lg('devam hatasi ' + e.name)); }
+  }, 300);
+});
+$('logBtn').onclick = () => { $('fx').classList.remove('open'); openMenu({ log: true }); };
 
 init();
 </script>

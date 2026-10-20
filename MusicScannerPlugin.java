@@ -137,16 +137,25 @@ public class MusicScannerPlugin extends Plugin {
 
     private void applyService(PluginCall call) {
         boolean playing = Boolean.TRUE.equals(call.getBoolean("playing", true));
-        String title = call.getString("title", "");
-        String artist = call.getString("artist", "");
+        String title = call.getString("title", ""), artist = call.getString("artist", "");
+        String uri = call.getString("uri", ""), art = call.getString("art", "");
+        int pos = call.getInt("pos", 0), dur = call.getInt("dur", 0);
+        float spd = (float) (double) call.getDouble("speed", 1.0);
+        boolean fav = Boolean.TRUE.equals(call.getBoolean("fav", false));
         try {
             MusicService s = MusicBus.service;
             if (s != null) {
-                s.update(title, artist, playing);
+                s.update(title, artist, playing, pos, dur, spd, fav, uri, art);
             } else if (playing) {
                 Intent i = new Intent(getContext(), MusicService.class);
                 i.putExtra("title", title);
                 i.putExtra("artist", artist);
+                i.putExtra("uri", uri);
+                i.putExtra("art", art);
+                i.putExtra("pos", pos);
+                i.putExtra("dur", dur);
+                i.putExtra("spd", spd);
+                i.putExtra("fav", fav);
                 ContextCompat.startForegroundService(getContext(), i);
             }
         } catch (Exception e) { /* arka plandan başlatma kısıtı: sessizce geç */ }
