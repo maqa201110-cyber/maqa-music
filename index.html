@@ -179,6 +179,12 @@ body.playing .np-ctrl #pp2::before{clip-path:none;background:linear-gradient(90d
 #next::before{clip-path:polygon(100% 50%,50% 0,50% 50%,0 0,0 100%,50% 50%,50% 100%)}
 #pp::before{width:16px;height:18px;margin:-9px 0 0 -6px;background:#000;clip-path:polygon(0 0,100% 50%,0 100%)}
 body.playing #pp::before{width:14px;margin:-9px 0 0 -7px;clip-path:none;background:linear-gradient(90deg,#000 0 34%,transparent 34% 66%,#000 66% 100%)}
+
+#lyr{display:none;position:relative;width:min(88vw,420px);height:min(78vw,38vh);overflow-y:auto;text-align:center;scroll-behavior:smooth;-webkit-mask:linear-gradient(transparent,#000 12%,#000 88%,transparent);mask:linear-gradient(transparent,#000 12%,#000 88%,transparent)}
+#lyr p{margin:0 0 12px;font-size:18px;line-height:1.5;color:#ffffff77}
+#lyr p.on{color:#fff;font-weight:800;font-size:21px}
+#np.lyrics .art{display:none}#np.lyrics #lyr{display:block}
+#menuBox textarea{background:var(--bg);color:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;font-size:12px;height:30vh;margin-bottom:6px}
 </style>
 </head>
 <body>
@@ -205,6 +211,9 @@ body.playing #pp::before{width:14px;margin:-9px 0 0 -7px;clip-path:none;backgrou
   <button class="tab" data-tab="recent">Son çalınan</button>
   <button class="tab" data-tab="top">En çok</button>
   <button class="tab" data-tab="artist">Sanatçılar</button>
+  <button class="tab" data-tab="album">Albümler</button>
+  <button class="tab" data-tab="folder">Klasörler</button>
+  <button class="tab" data-tab="dup">Kopyalar</button>
 </div>
 
 <div id="chips"></div>
@@ -243,7 +252,7 @@ body.playing #pp::before{width:14px;margin:-9px 0 0 -7px;clip-path:none;backgrou
 
 <div id="np" class="sheet">
   <div class="sh-top"><button class="ic" id="npClose">⌄</button></div>
-  <div class="stage"><div class="thumb art" id="discThumb">🎵</div></div>
+  <div class="stage"><div class="thumb art" id="discThumb">🎵</div><div id="lyr"></div></div>
   <canvas id="viz" width="320" height="56"></canvas>
   <div id="npTitle">-</div>
   <div class="np-meta"><div id="npArtist">-</div><div class="np-acts"><button class="ic heart" id="npFav"></button><button class="ic more" id="npMore"></button></div></div>
@@ -254,8 +263,10 @@ body.playing #pp::before{width:14px;margin:-9px 0 0 -7px;clip-path:none;backgrou
 
 <div id="fx"><div id="fxBox">
   <div class="fx-row"><button class="pill" id="sleepBtn">⏲ Uyku: kapalı</button><button class="pill" id="speedBtn">⚡ 1x</button></div>
+  <div class="fx-row" style="margin-top:10px"><button class="pill" id="smoothBtn">Yumuşak geçiş: kapalı</button><button class="pill" id="normBtn">Dengeleyici: kapalı</button></div>
   <div class="fx-title">Ses efektleri (sadece sesi değiştirir, dosyaya dokunmaz)</div>
   <div id="fxList"></div>
+  <div class="fx-row" style="margin-top:14px"><button class="pill" id="bkBtn">💾 Yedeği kopyala</button><button class="pill" id="rsBtn">📥 Geri yükle</button></div>
   <button class="pill" id="logBtn" style="width:100%;margin-top:14px">🐞 Hata kaydını göster</button>
 </div></div>
 
@@ -290,8 +301,8 @@ async function scanNative() {
     songs = res.songs.map(m => ({
       id: 'n' + m.id, name: m.title || 'Adsız',
       artist: (!m.artist || m.artist === '<unknown>') ? 'Bilinmeyen sanatçı' : m.artist,
-      uri: m.uri, native: true, added: m.added || 0, art: m.albumId ? 'content://media/external/audio/albumart/' + m.albumId : null, fav: favs.has('n' + m.id) ? 1 : 0
-    })).sort((a, b) => collator.compare(a.name, b.name));
+      uri: m.uri, native: true, album: m.album || 'Bilinmeyen albüm', folder: folderOf(m.path), added: m.added || 0, art: m.albumId ? 'content://media/external/audio/albumart/' + m.albumId : null, fav: favs.has('n' + m.id) ? 1 : 0
+    })).map(applyMeta).sort((a, b) => collator.compare(a.name, b.name));
   } catch (e) { scanError = !songs.length; }
   render();
 }
@@ -396,7 +407,7 @@ function render() {
     empty.style.display = 'block';
     if (NATIVE) $('rescanBtn').style.display = ''; else empty.querySelector('label').style.display = '';
   } else if (!queue.length) {
-    $('emptyText').textContent = tab === 'fav' && !q ? 'Henüz favori şarkın yok. Şarkının yanındaki ☆ işaretine dokun.' : (tab === 'pl' || tab === 'artist') && !sel ? 'Yukarıdan bir seçim yap.' : (tab === 'recent' || tab === 'top') && !q ? 'Henüz şarkı çalmadın.' : 'Sonuç bulunamadı.';
+    $('emptyText').textContent = tab === 'fav' && !q ? 'Henüz favori şarkın yok. Şarkının yanındaki ☆ işaretine dokun.' : (tab === 'pl' || GROUP[tab]) && !sel ? 'Yukarıdan bir seçim yap.' : (tab === 'recent' || tab === 'top') && !q ? 'Henüz şarkı çalmadın.' : 'Sonuç bulunamadı.';
     empty.style.display = 'block'; empty.querySelector('label').style.display = 'none';
   } else empty.style.display = 'none';
   syncNp();
@@ -508,7 +519,7 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
 let st; $('search').addEventListener('input', () => { clearTimeout(st); st = setTimeout(render, 150); });
 
 /* ===== Tam ekran oynatıcı, ekolayzer, karıştır/tekrar, uyku zamanlayıcı ===== */
-let shuffle = false, repeat = 0, sleepT = null, sleepI = 0, ctx = null, filters = [], bassF = null, bassP = null, wet = null, conv = null, wetOn = false, pre = null, analyser = null, fdata = null;
+let shuffle = false, repeat = 0, sleepT = null, sleepI = 0, ctx = null, filters = [], bassF = null, bassP = null, wet = null, comp = null, fadeG = null, conv = null, wetOn = false, pre = null, analyser = null, fdata = null;
 const np = $('np'), eqSheet = $('eq');
 const hue = s => { let h = 0; for (const c of s.name + s.artist) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const setOn = (el, v) => el.classList.toggle('on', !!v);
@@ -575,9 +586,10 @@ function initAudio() {
     });
     bassF = ctx.createBiquadFilter(); bassF.type = 'lowshelf'; bassF.frequency.value = 110; node.connect(bassF);
     bassP = ctx.createBiquadFilter(); bassP.type = 'peaking'; bassP.frequency.value = 55; bassP.Q.value = 0.9; bassF.connect(bassP);
-    pre = ctx.createGain(); bassP.connect(pre);
+    fadeG = ctx.createGain(); bassP.connect(fadeG);
+    pre = ctx.createGain(); fadeG.connect(pre);
     analyser = ctx.createAnalyser(); analyser.fftSize = 128; fdata = new Uint8Array(analyser.frequencyBinCount);
-    const comp = ctx.createDynamicsCompressor();
+    comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -10; comp.knee.value = 8; comp.ratio.value = 10; comp.attack.value = 0.003; comp.release.value = 0.2;
     pre.connect(comp);
     conv = ctx.createConvolver(); conv.buffer = makeIR(); wet = ctx.createGain(); wet.gain.value = 0;
@@ -593,7 +605,8 @@ function applyEq() {
   const bd = D.bass * 0.24; // 0-100 -> 0-24 dB (kulaklık için güçlü)
   bassF.gain.value = bd; bassP.gain.value = D.bass * 0.1; // 55 Hz'de ekstra vuruş
   const peak = Math.max(eq.on ? Math.max(0, ...eq.gains) : 0, bd);
-  pre.gain.value = Math.pow(10, -peak * 0.3 / 20);
+  pre.gain.value = Math.pow(10, -peak * 0.3 / 20) * (D.norm ? 1.8 : 1);
+  applyNorm();
 }
 function paintEq() {
   $('eqOn').checked = eq.on;
@@ -634,7 +647,7 @@ let lastF = 0, lastB = -1;
 })(0);
 
 /* ===== Listeler, sıra, sıralama, istatistik, hız, tema, albüm kapağı, arka plan ===== */
-let D = { pl: {}, plays: {}, sort: 'name', speed: 1, accent: '#facc15', bass: 40, fx: 'Normal' };
+let D = { pl: {}, plays: {}, sort: 'name', speed: 1, accent: '#facc15', bass: 40, fx: 'Normal', smooth: false, norm: false, meta: {} };
 try { Object.assign(D, JSON.parse(localStorage.getItem('maqa-data') || '{}')); } catch (_) {}
 if (D.bv !== 2) { D.bv = 2; D.bass = 65; } // yeni güçlü bas varsayılanı
 const saveD = () => { try { localStorage.setItem('maqa-data', JSON.stringify(D)); } catch (_) {} };
@@ -646,7 +659,7 @@ const SORTS = {
   artist: (a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.name, b.name),
   new: (a, b) => (b.added || +b.id || 0) - (a.added || +a.id || 0)
 };
-const sortList = l => ['all', 'fav', 'artist'].includes(tab) ? [...l].sort(SORTS[D.sort] || SORTS.name) : l;
+const sortList = l => ['all', 'fav', 'artist', 'album', 'folder', 'dup'].includes(tab) ? [...l].sort(SORTS[D.sort] || SORTS.name) : l;
 function baseList() {
   const P = Object.entries(D.plays);
   if (tab === 'all') return songs;
@@ -654,7 +667,9 @@ function baseList() {
   if (tab === 'recent') return P.sort((a, b) => b[1].t - a[1].t).slice(0, 50).map(e => byId(e[0])).filter(Boolean);
   if (tab === 'top') return P.sort((a, b) => b[1].n - a[1].n).slice(0, 50).map(e => byId(e[0])).filter(Boolean);
   if (tab === 'pl') return sel && D.pl[sel] ? D.pl[sel].map(byId).filter(Boolean) : [];
-  return sel ? songs.filter(s => s.artist === sel) : [];
+  if (tab === 'dup') return dupes();
+  const k = GROUP[tab];
+  return sel && k ? songs.filter(s => (s[k] || '-') === sel) : [];
 }
 $('bassAmt').value = D.bass; $('bassVal').textContent = D.bass;
 $('bassAmt').oninput = e => { D.bass = +e.target.value; $('bassVal').textContent = D.bass; saveD(); applyEq(); };
@@ -663,11 +678,11 @@ $('sort').onchange = e => { D.sort = e.target.value; saveD(); render(); };
 
 function buildChips() {
   const c = $('chips'); c.textContent = '';
-  if (tab !== 'pl' && tab !== 'artist') { c.style.display = 'none'; return; }
+  if (tab !== 'pl' && !GROUP[tab]) { c.style.display = 'none'; return; }
   c.style.display = 'flex';
   const mk = (t, fn, on) => { const b = document.createElement('button'); b.className = 'chip' + (on ? ' on' : ''); b.textContent = t; b.onclick = fn; c.appendChild(b); };
   if (tab === 'pl') mk('+ Yeni liste', () => openMenu({ newList: true }));
-  const names = tab === 'pl' ? Object.keys(D.pl) : [...new Set(songs.map(s => s.artist))].sort((a, b) => collator.compare(a, b));
+  const names = tab === 'pl' ? Object.keys(D.pl) : [...new Set(songs.map(s => s[GROUP[tab]] || '-'))].sort((a, b) => collator.compare(a, b));
   names.forEach(n => mk(n, () => { sel = sel === n ? null : n; render(); }, sel === n));
   if (tab === 'pl' && sel) mk('🗑 Listeyi sil', () => { delete D.pl[sel]; sel = null; saveD(); render(); });
 }
@@ -688,6 +703,22 @@ function openMenu(o) {
       D.pl[n] = D.pl[n] || []; if (s && !D.pl[n].includes(s.id)) D.pl[n].push(s.id);
       saveD(); if (!s) sel = n; render(); toast('Liste hazır');
     });
+  } else if (o.edit) {
+    const n1 = document.createElement('input'); n1.value = s.name; n1.placeholder = 'Şarkı adı';
+    const n2 = document.createElement('input'); n2.value = s.artist; n2.placeholder = 'Sanatçı';
+    box.append(n1, n2);
+    add('Kaydet', () => { D.meta[s.id] = { name: n1.value.trim() || s.name, artist: n2.value.trim() || s.artist }; applyMeta(s); saveD(); render(); toast('Güncellendi (sadece uygulamada)'); });
+  } else if (o.restore || o.text) {
+    const ta = document.createElement('textarea');
+    if (o.text) ta.value = o.text; else ta.placeholder = 'Yedek metnini buraya yapıştır';
+    box.appendChild(ta);
+    if (o.restore) add('Geri yükle', () => {
+      try {
+        const b = JSON.parse(ta.value); if (!b.D) throw 0;
+        localStorage.setItem('maqa-data', JSON.stringify(b.D)); localStorage.setItem('maqa-eq', JSON.stringify(b.eq || {}));
+        saveFavs(new Set(b.favs || [])); location.reload();
+      } catch (_) { toast('Geçersiz yedek'); }
+    });
   } else if (o.log) {
     const pre = document.createElement('pre');
     pre.style.cssText = 'white-space:pre-wrap;font-size:11px;color:#ccc;max-height:55vh;overflow:auto';
@@ -700,6 +731,7 @@ function openMenu(o) {
     add('▶ Sıradaki çal', () => { upNext.unshift(s); toast('Sıradaki şarkı olarak eklendi'); });
     add('➕ Sıraya ekle', () => { upNext.push(s); toast('Sıraya eklendi'); });
     add('📁 Çalma listesine ekle', () => openMenu({ pick: true, song: s }));
+    add('✏️ Adı / sanatçıyı düzenle', () => openMenu({ edit: true, song: s }));
     if (tab === 'pl' && sel) add('➖ Bu listeden çıkar', () => { D.pl[sel] = D.pl[sel].filter(x => String(x) !== String(s.id)); saveD(); render(); });
   }
   $('menu').classList.add('open');
@@ -844,6 +876,102 @@ audio.addEventListener('pause', () => {
   }, 300);
 });
 $('logBtn').onclick = () => { $('fx').classList.remove('open'); openMenu({ log: true }); };
+
+/* ===== Yeni özellikler: sözler, albüm/klasör, düzenleme, yedek, geçiş ===== */
+const GROUP = { artist: 'artist', album: 'album', folder: 'folder' };
+const folderOf = p => { if (!p) return 'Bilinmeyen klasör'; const a = p.split('/'); a.pop(); return a.slice(-2).join('/') || 'Klasör'; };
+const applyMeta = x => { const m = D.meta && D.meta[x.id]; if (m) { x.name = m.name || x.name; x.artist = m.artist || x.artist; } return x; };
+function dupes() {
+  const m = {};
+  songs.forEach(x => { const k = x.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); (m[k] = m[k] || []).push(x); });
+  return Object.values(m).filter(a => a.length > 1).flat();
+}
+
+/* Yedekle / geri yükle */
+$('bkBtn').onclick = async () => {
+  const data = JSON.stringify({ v: 1, D, eq, favs: [...getFavs()] });
+  try { await navigator.clipboard.writeText(data); toast('Yedek kopyalandı, bir yere yapıştırıp sakla'); }
+  catch (_) { $('fx').classList.remove('open'); openMenu({ text: data }); }
+};
+$('rsBtn').onclick = () => { $('fx').classList.remove('open'); openMenu({ restore: true }); };
+
+/* Yumuşak geçiş ve dengeleyici */
+function applyNorm() { if (!comp) return; comp.threshold.value = D.norm ? -28 : -10; comp.knee.value = D.norm ? 20 : 8; comp.ratio.value = D.norm ? 6 : 10; }
+const paintToggles = () => {
+  $('smoothBtn').textContent = 'Yumuşak geçiş: ' + (D.smooth ? 'açık' : 'kapalı'); setOn($('smoothBtn'), D.smooth);
+  $('normBtn').textContent = 'Dengeleyici: ' + (D.norm ? 'açık' : 'kapalı'); setOn($('normBtn'), D.norm);
+};
+$('smoothBtn').onclick = () => { D.smooth = !D.smooth; saveD(); if (fadeG && !D.smooth) { fadeG.gain.cancelScheduledValues(ctx.currentTime); fadeG.gain.value = 1; } paintToggles(); };
+$('normBtn').onclick = () => { D.norm = !D.norm; saveD(); applyEq(); paintToggles(); };
+paintToggles();
+let fadedOut = false;
+function fadeIn() {
+  if (!fadeG || !D.smooth) return;
+  const t = ctx.currentTime; fadeG.gain.cancelScheduledValues(t); fadeG.gain.setValueAtTime(0.001, t); fadeG.gain.linearRampToValueAtTime(1, t + 1.2);
+}
+audio.addEventListener('timeupdate', () => {
+  if (!fadeG || !D.smooth || !audio.duration || fadedOut) return;
+  const rem = (audio.duration - audio.currentTime) / (audio.playbackRate || 1);
+  if (rem < 2 && rem > 0.3) {
+    fadedOut = true; const t = ctx.currentTime;
+    fadeG.gain.cancelScheduledValues(t); fadeG.gain.setValueAtTime(fadeG.gain.value, t); fadeG.gain.linearRampToValueAtTime(0.001, t + rem - 0.1);
+  }
+});
+audio.addEventListener('playing', () => { if (fadedOut && audio.currentTime < 2) { fadedOut = false; fadeIn(); } });
+audio.addEventListener('seeked', () => { if (fadedOut && audio.duration - audio.currentTime > 2.5) { fadedOut = false; fadeIn(); } });
+
+/* Kapağı kaydırarak şarkı değiştir */
+let sx = 0;
+const stg = document.querySelector('#np .stage');
+stg.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
+stg.addEventListener('touchend', e => { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 70) { if (dx < 0) step(1); else prev(); } });
+
+/* Şarkı sözleri (lrclib.net, internet gerekir): kapağa dokun */
+const LY = {};
+let lyLines = [], lyI = -1;
+async function http(url) {
+  if (NATIVE && Capacitor.Plugins.CapacitorHttp) { const r = await Capacitor.Plugins.CapacitorHttp.get({ url }); return typeof r.data === 'string' ? JSON.parse(r.data) : r.data; }
+  return (await fetch(url)).json();
+}
+async function fetchLy(x) {
+  try {
+    const t = x.name.replace(/\(.*?\)|\[.*?\]/g, '').trim(), a = x.artist === 'Bilinmeyen sanatçı' ? '' : x.artist;
+    let list = await http('https://lrclib.net/api/search?track_name=' + encodeURIComponent(t) + (a ? '&artist_name=' + encodeURIComponent(a) : ''));
+    if (!list || !list.length) list = await http('https://lrclib.net/api/search?q=' + encodeURIComponent((a + ' ' + t).trim()));
+    list = list || [];
+    const hit = list.find(h => h.syncedLyrics) || list[0];
+    return hit ? { synced: hit.syncedLyrics || '', plain: hit.plainLyrics || '' } : null;
+  } catch (e) { return null; }
+}
+function parseLrc(t) {
+  const out = [];
+  t.split('\n').forEach(l => { const m = l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/); if (m) out.push({ t: +m[1] * 60 + +m[2], x: m[3].trim() }); });
+  return out;
+}
+async function loadLyrics(x) {
+  const box = $('lyr'); lyLines = []; lyI = -1; box.textContent = '';
+  const put = lines => { box.textContent = ''; lines.forEach(l => { const p = document.createElement('p'); p.textContent = l || '♪'; box.appendChild(p); }); };
+  if (!x) return;
+  put(['Sözler aranıyor...']);
+  if (!LY[x.id]) LY[x.id] = fetchLy(x);
+  const r = await LY[x.id];
+  if (!current || current.id !== x.id) return;
+  if (!r || (!r.synced && !r.plain)) return put(['Söz bulunamadı']);
+  if (r.synced) { lyLines = parseLrc(r.synced); put(lyLines.map(l => l.x)); }
+  else put(r.plain.split('\n'));
+}
+audio.addEventListener('loadedmetadata', () => { fadedOut = false; fadeIn(); loadLyrics(current); });
+audio.addEventListener('timeupdate', () => {
+  if (!lyLines.length || !np.classList.contains('lyrics')) return;
+  const t = audio.currentTime + 0.2; let i = lyLines.length - 1;
+  while (i >= 0 && lyLines[i].t > t) i--;
+  if (i === lyI) return; lyI = i;
+  const ps = $('lyr').children;
+  [...ps].forEach((p, k) => p.classList.toggle('on', k === i));
+  if (ps[i]) $('lyr').scrollTop = ps[i].offsetTop - $('lyr').clientHeight / 2;
+});
+$('discThumb').onclick = () => np.classList.add('lyrics');
+$('lyr').onclick = () => np.classList.remove('lyrics');
 
 init();
 </script>

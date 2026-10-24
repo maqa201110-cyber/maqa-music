@@ -66,7 +66,8 @@ public class MusicScannerPlugin extends Plugin {
             : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
         String[] cols = {
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DATE_ADDED
+            MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DATA
         };
         String where = "(" + MediaStore.Audio.Media.IS_MUSIC + " != 0 OR " + MediaStore.Audio.Media.DURATION + " >= 90000) AND "
             + MediaStore.Audio.Media.DURATION + " >= 30000 AND " + MediaStore.Audio.Media.IS_RINGTONE + " = 0 AND "
@@ -84,6 +85,8 @@ public class MusicScannerPlugin extends Plugin {
                     s.put("artist", c.getString(2));
                     s.put("albumId", c.getLong(3));
                     s.put("added", c.getLong(4));
+                    s.put("album", c.getString(5));
+                    s.put("path", c.getString(6));
                     s.put("uri", ContentUris.withAppendedId(collection, id).toString());
                     songs.put(s);
                 }
